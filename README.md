@@ -87,7 +87,7 @@ Listed for `cdrv`/the system owners, not applied here:
    deployment data and never part of this repository. Other instances keep
    the guest-agent/ACPI request; `destroy` is never called.
 10. **Storage.** `HostStorage` is not implemented in this iteration; disks are
-   rendered from `InstanceSpec`, and creating/resetting them remains `cdsk`'s
+   rendered from `InstanceSpec`, and creating/resetting them remains `czfs`'s
    work.
 11. **BAR limits for a guest that cannot use full ReBAR.** macOS mishandles
    large GPU BARs. OpenCore's manual (acidanthera/OpenCorePkg,
