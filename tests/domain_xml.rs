@@ -407,3 +407,62 @@ fn a_declared_rom_file_sits_on_its_function_only() {
             .contains("<rom ")
     );
 }
+
+#[test]
+fn a_lone_function_of_another_slot_is_function_zero_in_the_guest() {
+    let rented = DeviceAddress {
+        domain: 0,
+        bus: 0x0c,
+        slot: 0,
+        function: 3,
+    };
+    // macOS: the card on pcie.0 slot 0x03 keeps its numbers, the rented controller is the next slot's function 0
+    let mut mac = dev_macos();
+    mac.class = InstanceClass::Desktop;
+    mac.memory = MemoryClaim::fixed(24 * 1024);
+    mac.devices = card(0x0a);
+    mac.devices.push(rented);
+    let xml = render_domain(&mac, &options_macos()).unwrap();
+    let hostdev = xml
+        .split("<hostdev ")
+        .find(|h| h.contains("bus='0x0c' slot='0x00' function='0x3'"))
+        .expect("the rented controller is passed");
+    assert!(
+        hostdev.contains(
+            "<address type='pci' domain='0x0000' bus='0x00' slot='0x04' function='0x0'/>"
+        ),
+        "{hostdev}"
+    );
+    assert!(
+        xml.contains("bus='0x00' slot='0x03' function='0x3'/>"),
+        "the card keeps its numbers"
+    );
+    // Windows: one root port per host slot, the controller is function 0 behind its own port
+    let mut win = desktop_windows();
+    win.devices.push(rented);
+    let xml = render_domain(&win, &options_windows()).unwrap();
+    let hostdev = xml
+        .split("<hostdev ")
+        .find(|h| h.contains("bus='0x0c' slot='0x00' function='0x3'"))
+        .expect("the rented controller is passed");
+    assert!(
+        hostdev.contains(
+            "<address type='pci' domain='0x0000' bus='0x02' slot='0x00' function='0x0'/>"
+        ),
+        "{hostdev}"
+    );
+    // two functions of a slot without its function 0: renumbered 0 (multifunction) and 1
+    let mut two = desktop_windows();
+    two.devices = card(0x03);
+    for function in [2, 4] {
+        two.devices.push(DeviceAddress {
+            domain: 0,
+            bus: 0x0d,
+            slot: 0,
+            function,
+        });
+    }
+    let xml = render_domain(&two, &options_windows()).unwrap();
+    assert!(xml.contains("bus='0x02' slot='0x00' function='0x0' multifunction='on'/>"));
+    assert!(xml.contains("bus='0x02' slot='0x00' function='0x1'/>"));
+}

@@ -81,7 +81,7 @@ All fields are public. Defaults come from `impl Default`.
 - A claim that balloons cannot be combined with passed-through devices.
 - Every disk must be 4Kn (`SectorSize::FOUR_KN`), at most 25 disks are accepted, and serials are rendered when present.
 - A NIC requires `nic.bridge`; the interface is rendered as a bridge tap with the declared MAC and model (default `virtio`).
-- Passed-through functions are grouped by host slot; each slot needs function 0, and a function may not be named twice.
+- Passed-through functions are grouped by host slot, and a function may not be named twice. A slot whose function 0 is passed keeps the host's function numbers in the guest; a slot without it (a lone USB controller passed beside a card) is renumbered from function 0 in ascending order, because a guest scans a slot only when it has a function 0.
 - `mmio64_mib > 0` with `InstanceClass::Desktop`, at least one passed-through device, adds the `-fw_cfg opt/ovmf/X-PciMmio64Mb` argument.
 - macOS guests get SMBIOS `Apple Inc.` values, NVMe disks, PS/2 input, `vmvga`, and a balloon on `pcie.0`; passed-through functions sit on `pcie.0` without root ports.
 - Windows guests get Hyper-V enlightenments, localtime clock, TPM 2.0 and a virtio-vga display.

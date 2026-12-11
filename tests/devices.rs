@@ -1061,3 +1061,96 @@ fn a_size_the_bar_does_not_support_is_refused_before_the_gpu_is_bound() {
         path.ends_with("_resize") || (path == "bus/pci/drivers/vfio-pci/bind" && value == &gpu)
     }));
 }
+
+/// The processor's USB controller the host rents out with the card: another bus, its own group.
+fn rented() -> DeviceAddress {
+    DeviceAddress {
+        domain: 0,
+        bus: 0x0c,
+        slot: 0,
+        function: 3,
+    }
+}
+
+fn card_and_rented() -> (RecordingSysfs, Vec<DeviceAddress>) {
+    let sysfs = RecordingSysfs::card().with_extra(&bdf(&rented()), 23, "0x0c0330");
+    sysfs
+        .drivers
+        .borrow_mut()
+        .insert(bdf(&rented()), "xhci_hcd".to_owned());
+    let mut set = card();
+    set.push(rented());
+    (sysfs, set)
+}
+
+#[test]
+fn a_rented_controller_binds_with_the_card_before_the_gpu_function() {
+    let (sysfs, set) = card_and_rented();
+    let writes = sysfs.writes();
+    let driver = LinuxDevices::new(sysfs, RecordingKernel::new("Y"), set, "amdgpu")
+        .with_procs(FakeProcs::default());
+
+    driver.bind_passthrough(&function(0)).unwrap();
+
+    let binds: Vec<String> = writes
+        .borrow()
+        .iter()
+        .filter(|(path, _)| path == "bus/pci/drivers/vfio-pci/bind")
+        .map(|(_, value)| value.clone())
+        .collect();
+    assert_eq!(
+        binds,
+        vec![
+            bdf(&function(1)),
+            bdf(&function(2)),
+            bdf(&function(3)),
+            bdf(&rented()),
+            bdf(&function(0))
+        ],
+        "the rented controller leaves the host before the GPU function, like the card's own USB"
+    );
+    assert!(writes.borrow().iter().any(|(path, value)| {
+        *path == format!("bus/pci/devices/{}/driver/unbind", bdf(&rented()))
+            && value == &bdf(&rented())
+    }));
+}
+
+#[test]
+fn the_return_probes_the_rented_controller_back_after_the_gpu_function() {
+    let (sysfs, set) = card_and_rented();
+    let writes = sysfs.writes();
+    let driver = LinuxDevices::new(sysfs, RecordingKernel::new("Y"), set, "amdgpu")
+        .with_procs(FakeProcs::default());
+
+    driver.bind_passthrough(&function(0)).unwrap();
+    writes.borrow_mut().clear();
+    driver.unbind_passthrough(&function(0)).unwrap();
+
+    let unbinds: Vec<String> = writes
+        .borrow()
+        .iter()
+        .filter(|(path, _)| path.ends_with("/driver/unbind"))
+        .map(|(_, value)| value.clone())
+        .collect();
+    assert_eq!(unbinds.first(), Some(&bdf(&function(0))));
+    assert!(unbinds.contains(&bdf(&rented())));
+    let probes: Vec<String> = writes
+        .borrow()
+        .iter()
+        .filter(|(path, _)| path == "bus/pci/drivers_probe")
+        .map(|(_, value)| value.clone())
+        .collect();
+    assert_eq!(
+        probes,
+        vec![
+            bdf(&function(1)),
+            bdf(&function(2)),
+            bdf(&function(3)),
+            bdf(&rented())
+        ],
+        "the host driver of the rented controller (xhci) is probed back, never amdgpu"
+    );
+    assert!(!writes.borrow().iter().any(|(path, value)| {
+        path == "bus/pci/drivers/amdgpu/bind" && value == &bdf(&rented())
+    }));
+}

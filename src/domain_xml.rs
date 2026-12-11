@@ -252,11 +252,6 @@ fn validate_slots(devices: &[DeviceAddress]) -> Result<()> {
             .push(device.function);
     }
     for ((_, bus, slot), functions) in slots {
-        if !functions.contains(&0) {
-            return Err(ClnxError::InvalidSpec(format!(
-                "the passed-through slot {bus:02x}:{slot:02x} has no function 0"
-            )));
-        }
         let mut seen = functions.clone();
         seen.sort_unstable();
         seen.dedup();
@@ -631,11 +626,7 @@ fn render_hostdevs(
             .get(&(device.domain, device.bus, device.slot))
             .copied()
             .unwrap_or(0);
-        let multifunction = if device.function == 0 {
-            " multifunction='on'"
-        } else {
-            ""
-        };
+        let (function, multifunction) = guest_function(&devices, device);
         xml.line(2, "<hostdev mode='subsystem' type='pci' managed='no'>");
         xml.line(3, "<driver name='vfio'/>");
         xml.line(3, "<source>");
@@ -662,7 +653,7 @@ fn render_hostdevs(
                 &format!(
                     "<address type='pci' domain='0x0000' bus='0x00' slot='0x{:02x}' function='0x{:x}'{multifunction}/>",
                     0x03 + slot,
-                    device.function
+                    function
                 ),
             );
         } else {
@@ -671,12 +662,43 @@ fn render_hostdevs(
                 &format!(
                     "<address type='pci' domain='0x0000' bus='0x{:02x}' slot='0x00' function='0x{:x}'{multifunction}/>",
                     slot + 1,
-                    device.function
+                    function
                 ),
             );
         }
         xml.line(2, "</hostdev>");
     }
+}
+
+/// The function a passed-through device has in the guest, and its multifunction flag. A guest
+/// scans a slot only when it has a function 0, so a host slot whose function 0 is not passed
+/// (a lone USB controller such as `0c:00.3`) is renumbered from 0 in ascending order; a slot
+/// whose function 0 is passed keeps the host's numbers (a card: `.0` with `.1`-`.3`).
+fn guest_function(devices: &[DeviceAddress], device: &DeviceAddress) -> (u8, &'static str) {
+    let mut siblings: Vec<u8> = devices
+        .iter()
+        .filter(|d| (d.domain, d.bus, d.slot) == (device.domain, device.bus, device.slot))
+        .map(|d| d.function)
+        .collect();
+    siblings.sort_unstable();
+    let keeps_numbers = siblings.contains(&0);
+    let function = if keeps_numbers {
+        device.function
+    } else {
+        u8::try_from(
+            siblings
+                .iter()
+                .position(|f| *f == device.function)
+                .unwrap_or(0),
+        )
+        .unwrap_or(0)
+    };
+    let multifunction = if function == 0 && (keeps_numbers || siblings.len() > 1) {
+        " multifunction='on'"
+    } else {
+        ""
+    };
+    (function, multifunction)
 }
 
 fn render_interfaces(xml: &mut Xml, spec: &InstanceSpec) {
