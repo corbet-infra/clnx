@@ -354,3 +354,56 @@ fn a_macos_card_sits_on_pcie_zero_with_no_root_ports() {
     let win = render_domain(&desktop_windows(), &options_windows()).unwrap();
     assert!(win.contains("pcie-root-port"));
 }
+
+#[test]
+fn a_declared_rom_file_sits_on_its_function_only() {
+    let mut spec = dev_macos();
+    spec.class = InstanceClass::Desktop;
+    spec.memory = MemoryClaim::fixed(24 * 1024);
+    spec.devices = card(0x0a);
+    let video = DeviceAddress {
+        domain: 0,
+        bus: 0x0a,
+        slot: 0,
+        function: 0,
+    };
+    let mut options = options_macos();
+    options
+        .device_roms
+        .insert(video, "/srv/firmware/card.rom".into());
+    // a ROM for a function this guest does not get is not rendered
+    options.device_roms.insert(
+        DeviceAddress {
+            domain: 0,
+            bus: 0x0b,
+            slot: 0,
+            function: 0,
+        },
+        "/srv/firmware/other.rom".into(),
+    );
+    let xml = render_domain(&spec, &options).unwrap();
+    assert_eq!(
+        xml.matches("<rom ").count(),
+        1,
+        "one ROM line, on the video function: {xml}"
+    );
+    let hostdev = xml
+        .split("<hostdev ")
+        .find(|h| h.contains("bus='0x0a' slot='0x00' function='0x0'"))
+        .unwrap();
+    assert!(hostdev.contains("<rom bar='on' file='/srv/firmware/card.rom'/>"));
+    let source = hostdev.find("</source>").unwrap();
+    let rom = hostdev.find("<rom ").unwrap();
+    let address = hostdev.find("<address type='pci'").unwrap();
+    assert!(
+        source < rom && rom < address,
+        "libvirt's order: source, rom, address"
+    );
+    assert!(!xml.contains("other.rom"));
+    // without a ROM file nothing changes
+    assert!(
+        !render_domain(&spec, &options_macos())
+            .unwrap()
+            .contains("<rom ")
+    );
+}

@@ -48,6 +48,11 @@ pub struct RenderOptions {
     pub emulated_display: bool,
     /// Extra MiB above the RAM claim for the domain's hard limit.
     pub hard_limit_extra_mib: Option<u64>,
+    /// The option ROM a passed-through function presents to the guest, by host address: the
+    /// card's own VBIOS image as a file. A guest whose driver reads the ROM (macOS's AMD driver)
+    /// gets none from a card the host has already posted; with a file, the ROM BAR is mapped
+    /// and carries it.
+    pub device_roms: BTreeMap<DeviceAddress, PathBuf>,
 }
 
 impl Default for RenderOptions {
@@ -65,6 +70,7 @@ impl Default for RenderOptions {
             console_socket: None,
             emulated_display: true,
             hard_limit_extra_mib: Some(4096),
+            device_roms: BTreeMap::new(),
         }
     }
 }
@@ -149,7 +155,7 @@ pub fn render_domain(spec: &InstanceSpec, options: &RenderOptions) -> Result<Str
         xml.line(2, &format!("<emulator>{}</emulator>", escape(emulator)));
     }
     let slots = render_disks(&mut xml, spec, options, macos);
-    render_hostdevs(&mut xml, spec, &slots);
+    render_hostdevs(&mut xml, spec, options, &slots);
     render_interfaces(&mut xml, spec);
     render_console(&mut xml, spec, options);
     render_inputs(&mut xml, macos, windows);
@@ -590,7 +596,12 @@ fn render_disk(xml: &mut Xml, disk: &BlockDevice, sata: bool, order: usize, inde
     xml.line(2, "</disk>");
 }
 
-fn render_hostdevs(xml: &mut Xml, spec: &InstanceSpec, slots: &BTreeMap<(u16, u8, u8), u8>) {
+fn render_hostdevs(
+    xml: &mut Xml,
+    spec: &InstanceSpec,
+    options: &RenderOptions,
+    slots: &BTreeMap<(u16, u8, u8), u8>,
+) {
     if spec.devices.is_empty() {
         return;
     }
@@ -636,6 +647,15 @@ fn render_hostdevs(xml: &mut Xml, spec: &InstanceSpec, slots: &BTreeMap<(u16, u8
             ),
         );
         xml.line(3, "</source>");
+        if let Some(rom) = options.device_roms.get(device) {
+            xml.line(
+                3,
+                &format!(
+                    "<rom bar='on' file='{}'/>",
+                    escape(&rom.display().to_string())
+                ),
+            );
+        }
         if on_root {
             xml.line(
                 3,

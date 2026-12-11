@@ -70,6 +70,7 @@ All fields are public. Defaults come from `impl Default`.
 | `console_socket` | `Option<PathBuf>` | `None` | VNC socket; `None` lets libvirt pick one. |
 | `emulated_display` | `bool` | `true` | Whether to render an emulated video device. |
 | `hard_limit_extra_mib` | `Option<u64>` | `Some(4096)` | Extra MiB above the memory claim for `hard_limit`; applied only when the claim does not balloon. |
+| `device_roms` | `BTreeMap<DeviceAddress, PathBuf>` | empty | The option ROM a passed-through function presents, by host address: rendered as `<rom bar='on' file='...'/>` on that function's hostdev only. For a guest driver that reads the card's VBIOS from the ROM BAR, which a card the host has already posted does not expose by itself. |
 
 ### Rendering rules
 
